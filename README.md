@@ -116,6 +116,7 @@ networks:
 * `make dev` - Devel + kint setup, and config for Twig debug mode, disable aggregation.
 * `make drush [command]` - execute drush command.
 * `make phpcs` - Check codebase with `phpcs` sniffers to make sure it conforms https://www.drupal.org/docs/develop/standards.
+  Add `PHPCS_CODEQUALITY=gl-code-quality-report.json` to also write the findings as a [GitLab Code Quality report](https://docs.gitlab.com/ee/ci/testing/code_quality.html), as the `sniffers:phpcs` CI job does.
 * `make phpcbf` - Fix codebase according to Drupal standards https://www.drupal.org/docs/develop/standards.
 * `make front` - Builds frontend tasks.
 * `make lint` - Runs frontend linters.

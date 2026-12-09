@@ -104,7 +104,11 @@ sniffers:phpcs:
   image: skilldlabs/docker-phpcs-drupal
   script:
     - docker -v
-    - make phpcs
+    - make phpcs PHPCS_CODEQUALITY=gl-code-quality-report.json
+  artifacts:
+    when: always # Findings are needed most when the job fails
+    reports:
+      codequality: gl-code-quality-report.json
   extends: .runner_tag_selection
   rules:
     - if: $CI_PIPELINE_SOURCE == 'parent_pipeline'

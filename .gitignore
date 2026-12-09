@@ -18,6 +18,7 @@ behat.yml
 features/*.html
 features/*.png
 features/junit/
+gl-code-quality-report.json
 .cache/
 .editorconfig
 .gitattributes

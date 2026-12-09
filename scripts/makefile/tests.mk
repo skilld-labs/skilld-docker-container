@@ -5,10 +5,18 @@ sniffers: | clang compval phpcs newlineeof
 tests: | sniffers cinsp drupalrectorval upgradestatusval behat watchdogval statusreportval patchval
 
 IMAGE_PHPCS ?= skilldlabs/docker-phpcs-drupal:10
+# Also write phpcs findings as a GitLab Code Quality report to this file,
+# relative to the project root: "make phpcs PHPCS_CODEQUALITY=gl-code-quality-report.json"
+PHPCS_CODEQUALITY ?=
+ifneq ($(strip $(PHPCS_CODEQUALITY)),)
+PHPCS_CODEQUALITY_MOUNT = -v $(CURDIR):/project
+PHPCS_CODEQUALITY_REPORT = --report-full --report-/project/scripts/phpcs/GitlabReport.php=/project/$(strip $(PHPCS_CODEQUALITY))
+endif
 # Function for code sniffer images.
 phpcsexec = docker run --rm \
 	-v $(CURDIR)/web/modules/custom:/work/modules \
 	-v $(CURDIR)/web/themes/custom:/work/themes \
+	$(PHPCS_CODEQUALITY_MOUNT) \
 	$(IMAGE_PHPCS) ${1} -s --colors -v \
 	--standard=Drupal,DrupalPractice \
 	--extensions=php,module,inc,install,profile,theme,yml,txt,md,js \
@@ -18,7 +26,7 @@ phpcsexec = docker run --rm \
 ## Validate codebase with phpcs sniffers to make sure it conforms https://www.drupal.org/docs/develop/standards
 phpcs:
 	@echo "Phpcs validation..."
-	@$(call phpcsexec, phpcs)
+	@$(call phpcsexec, phpcs $(PHPCS_CODEQUALITY_REPORT))
 
 ## Fix codebase according to Drupal standards https://www.drupal.org/docs/develop/standards
 phpcbf:
