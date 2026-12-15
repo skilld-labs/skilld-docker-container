@@ -86,6 +86,11 @@ endif
 ifneq ($(strip $(ADDITIONAL_PHP_PACKAGES)),)
 	$(call php-0, $(call $(PKGMAN),$(ADDITIONAL_PHP_PACKAGES)))
 endif
+ifneq ($(filter freeunit-%,$(ADDITIONAL_PHP_PACKAGES)),)
+	@echo "Restarting php container so FreeUnit loads the new PHP modules..."
+	$(call compose, restart php)
+	@for i in 1 2 3 4 5 6 7 8 9 10; do $(call php-0, test -S /run/control.unit.sock) 2>/dev/null && break; sleep 1; done
+endif
 	# Install newrelic PHP extension if NEW_RELIC_LICENSE_KEY defined
 	make -s newrelic reload
 

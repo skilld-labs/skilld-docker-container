@@ -19,6 +19,8 @@ features/*.html
 features/*.png
 features/junit/
 .cache/
+# Drupal worktrees served side by side (make wt-add)
+/wt/
 .editorconfig
 .gitattributes
 config/sync/.htaccess
