@@ -144,11 +144,40 @@ jobs:
           # Main site still answers on the main listener.
           .github/stack-check.sh "http://$ip/" "Example<"
 
+      - name: make wt-list, wt-restart, wt-logs, wt-update, wt-si guard
+        run: |
+          ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_front\").IPAddress}}" ${PROJECT}_web)
+          fix() { docker compose --env-file .env exec -T --user 0:0 php chmod -R a+rwX wt/d$1/.cache wt/d$1/web/sites/default/files; }
+          make -s wt-list > wt-list.txt; cat wt-list.txt
+          for v in 12 11; do grep -E "^d$v  branch d$v .*port 80$v .*running=[1-9]" wt-list.txt; done
+          grep '^PHP modules: ' wt-list.txt | grep -F '8.4.' | grep -F '8.5.'
+          # wt-restart: new "application started" lines for d12 only.
+          started() { make -s wt-logs V=12 TAIL=all | grep -c '"d12" application started' || true; }
+          n1=$(started); make wt-restart V=12
+          .github/stack-check.sh "http://$ip:8012/user/login" "Example d12<"
+          n2=$(started); echo "d12 application started: $n1 -> $n2"; [ "$n2" -gt "$n1" ]
+          if make -s wt-logs V=12 TAIL=all | grep -F -e '"d11"' -e '"drupal"'; then echo "wt-logs shows other applications"; exit 1; fi
+          # wt-update: d11 gets a local upstream (git pull path), d12 has none (skip path).
+          git branch ci-up d11 && git -C wt/d11 branch -u ci-up
+          for v in 12 11; do
+            rm wt/d$v/vendor/autoload.php
+            make wt-update V=$v > wt-update.txt 2>&1 || { cat wt-update.txt; exit 1; }
+            cat wt-update.txt; grep -qE 'Cache rebuild complete|caches have been rebuilt' wt-update.txt; test -f wt/d$v/vendor/autoload.php
+            fix $v; .github/stack-check.sh "http://$ip:80$v/user/login" "Example d$v<"
+          done
+          grep -q 'no upstream' wt-update.txt && exit 1 || true   # last run was d11: it has an upstream
+          # wt-si must refuse an installed site and keep the DB.
+          sum=$(sha256sum wt/d12/.cache/db.sqlite)
+          if make wt-si V=12; then echo "wt-si did not refuse"; exit 1; fi
+          [ "$sum" = "$(sha256sum wt/d12/.cache/db.sqlite)" ]
+          .github/stack-check.sh "http://$ip/" "Example<"
+
       - name: make wt-rm
         run: |
           make wt-rm V=12 FORCE=1
           make wt-rm V=11 FORCE=1
           test ! -e wt/d12 && test ! -e wt/d11
+          make -s wt-list | grep -q 'No worktrees'
           docker compose --env-file .env exec -T php curl -sS --unix-socket /run/control.unit.sock http://localhost/config/listeners > listeners.json
           cat listeners.json
           if grep -q ':8012\|:8011' listeners.json; then echo 'Ports 8011/8012 are still in the Unit config'; exit 1; fi

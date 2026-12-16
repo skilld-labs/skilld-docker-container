@@ -141,13 +141,17 @@ the main site works as before.
    ```sh
    make wt-add V=12          # new branch d12: edit wt/d12/composer.json, then run it again
    make wt-add V=12          # composer install with PHP 8.5, then make reload
-   make wt-si V=12           # standard profile, sqlite DB in wt/d12/.cache
+   make wt-si V=12           # standard profile, sqlite DB in wt/d12/.cache; on an installed site it needs FORCE=1
    ```
    With an existing branch (`BRANCH=my-d12`), one `make wt-add` does both steps.
 
 * URLs: port 8011 / 8012 of the `web` container, or the host `d12.<any domain>` on port 80.
 * `make wt-drush V=12 ARGS="status"` runs drush with the PHP of the worktree.
 * `make wt-rm V=12` removes the worktree and keeps the branch. `FORCE=1` also removes changes.
+* `make wt-list` shows each worktree: branch, PHP, port, host, Unit processes and requests, last commit, and the loaded PHP modules.
+* `make wt-update V=12` runs `git pull --ff-only` (if the branch has an upstream), `composer install`, `drush updb` and `drush cr`, then `make reload` and a restart of the `d12` application.
+* `make wt-restart V=12` restarts only the Unit application `d12`, for example after a `php.ini` change or to clear OPcache.
+* `make wt-logs V=12` shows the Unit log lines of `d12`: start and stop of the application and PHP messages with a `wt/d12/` path. `TAIL=200` sets the number of lines read, `F=1` follows the log. Access log lines have no application name and are not shown.
 * `make reload` adds the worktrees to the Unit config (`scripts/multi/unit-config.php`).
   It copies the routes of `docker/unit.json`, so the deny list and static files are the same.
 
