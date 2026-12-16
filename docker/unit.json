@@ -81,20 +81,26 @@
 			},
 			{
 				"match": {
-					"uri": [
-						"~^.*css_[a-zA-Z0-9-_]+\\.css(?:\\?.*)?$",
-						"~^.*js_[a-zA-Z0-9-_]+\\.js(?:\\?.*)?$"
-					],
-
-					"headers": [
-						{
-							"Accept-Encoding": "*gzip*"
-						}
-					]
+					"uri": "~^.*css_[a-zA-Z0-9-_]+\\.css$",
+					"headers": {
+						"Accept-Encoding": "*gzip*"
+					}
 				},
 
 				"action": {
-					"pass": "routes/assets_gz"
+					"pass": "routes/css_gz"
+				}
+			},
+			{
+				"match": {
+					"uri": "~^.*js_[a-zA-Z0-9-_]+\\.js$",
+					"headers": {
+						"Accept-Encoding": "*gzip*"
+					}
+				},
+
+				"action": {
+					"pass": "routes/js_gz"
 				}
 			},
 			{
@@ -107,12 +113,31 @@
 			}
 		],
 
-		"assets_gz": [
+		"css_gz": [
 			{
 				"action": {
 					"share": "/var/www/html/web${uri}.gz",
 					"response_headers": {
-						"Content-Encoding": "gzip"
+						"Content-Encoding": "gzip",
+						"Content-Type": "text/css",
+						"Vary": "Accept-Encoding"
+					},
+
+					"fallback": {
+						"pass": "routes/assets"
+					}
+				}
+			}
+		],
+
+		"js_gz": [
+			{
+				"action": {
+					"share": "/var/www/html/web${uri}.gz",
+					"response_headers": {
+						"Content-Encoding": "gzip",
+						"Content-Type": "application/javascript",
+						"Vary": "Accept-Encoding"
 					},
 
 					"fallback": {

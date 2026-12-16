@@ -61,6 +61,24 @@ jobs:
           ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_front\").IPAddress}}" ${PROJECT}_web)
           .github/stack-check.sh "http://$ip/" "Example<"
 
+      - name: Check gzip of CSS and JS aggregates
+        run: |
+          ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_front\").IPAddress}}" ${PROJECT}_web)
+          urls=$(curl -sS "http://$ip/user/login" | grep -oE '/sites/default/files/(css|js)/[a-z]+_[^"]+' | sed 's/&amp;/\&/g' | sort -u)
+          [ -n "$urls" ] || { echo "No CSS or JS aggregates in the page"; exit 1; }
+          for u in $urls; do
+            # Drupal builds the aggregate and its .gz on the first request.
+            curl -sS -o /dev/null "http://$ip$u"
+            f=${u%%\?*}
+            case $f in *.css) type=text/css ;; *) type=application/javascript ;; esac
+            gz=$(curl -sS -o /dev/null -D - -H 'Accept-Encoding: gzip' "http://$ip$f" | tr -d '\r')
+            echo "$f"; echo "$gz" | grep -iE '^(HTTP|content-type|content-encoding|vary)'
+            echo "$gz" | grep -qi '^content-encoding: gzip$'
+            echo "$gz" | grep -qi "^content-type: $type"
+            echo "$gz" | grep -qi '^vary: accept-encoding$'
+            if curl -sS -o /dev/null -D - "http://$ip$f" | grep -qi '^content-encoding'; then echo "Content-Encoding without gzip: $f"; exit 1; fi
+          done
+
       - name: make wt-add (d12, d11)
         run: |
           for v in 12 11; do
