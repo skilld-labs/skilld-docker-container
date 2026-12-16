@@ -1,0 +1,150 @@
+# Smoke test of the real Docker stack: main site and Drupal worktrees (make wt-*)
+# behind the FreeUnit of the php container.
+name: stack
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PROJECT: sdcci
+      DOMAIN: docker.localhost
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare .env (no prompt)
+        run: |
+          cp .env.default .env
+          cp docker/docker-compose.override.yml.default docker/docker-compose.override.yml
+          sed -i "s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=$PROJECT/" .env
+          # PHP 8.4 and 8.5 for the d11 and d12 worktrees (README "Drupal 11 and 12 worktrees").
+          ext="ctype curl dom fileinfo gd iconv mbstring openssl pdo_sqlite phar session simplexml sqlite3 tokenizer xml xmlreader xmlwriter zip"
+          pkgs=$(for v in 84 85; do printf ' freeunit-php%s php%s' $v $v; for e in $ext; do printf ' php%s-%s' $v $e; done; done)
+          sed -i "s/^ADDITIONAL_PHP_PACKAGES=.*/& $pkgs/" .env
+          grep -n '^ADDITIONAL_PHP_PACKAGES=' .env
+          # The main composer.json pins Drupal 10.6 (via druxxy): every 10.6 release now has an
+          # advisory, so composer blocks it. Allow it here, the smoke test is about the stack.
+          # The runner uid (1001) has no home in the image: give composer and drush one.
+          sed -i 's/^\( *\)COMPOSER_MEMORY_LIMIT:.*/&\n\1COMPOSER_POLICY_ADVISORIES_BLOCK: "0"\n\1COMPOSER_HOME: \/tmp\/composer\n\1HOME: \/tmp/' docker/docker-compose.override.yml
+          grep -n COMPOSER_ docker/docker-compose.override.yml
+          # A druxxy patch for drupal/formblock no longer applies: do not stop on it.
+          sed -i 's/"composer-exit-on-patch-failure": true/"composer-exit-on-patch-failure": false/' composer.json
+          grep -n exit-on-patch composer.json
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+
+      - name: Start stack and install main site
+        # druxxy + its default content fail on master today (contrib service loop in
+        # "make content"): install the main site with the core standard profile.
+        run: |
+          make provision back
+          # provision applies docker/unit.json before web/index.php exists, so Unit
+          # rejects it and has no listener. Apply it again now.
+          make reload
+          make si PROFILE_NAME=standard DC_MODULES= MG_MODULES= TESTER_ROLE=content_editor
+
+      - name: Check main site
+        run: |
+          # The sqlite DB is made by the runner uid; Unit workers run as another user.
+          docker compose --env-file .env exec -T php ps -o user,args | grep -i 'unit\|php' || true
+          docker compose --env-file .env exec -T --user 0:0 php chmod -R a+rwX .cache web/sites/default/files
+          ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_front\").IPAddress}}" ${PROJECT}_web)
+          .github/stack-check.sh "http://$ip/" "Example<"
+
+      - name: make wt-add (d12, d11)
+        run: |
+          for v in 12 11; do
+            # New branch: wt-add stops after git worktree add.
+            make wt-add V=$v
+            test -d wt/d$v && test ! -d wt/d$v/vendor
+            case $v in
+              12) drush='^13 || ^14' ;;
+              *)  drush='^13' ;;
+            esac
+            # Minimal Drupal project for this major (what a developer edits by hand).
+            cat > wt/d$v/composer.json <<EOF
+          {
+            "name": "sdc/d$v",
+            "type": "project",
+            "repositories": [{"type": "composer", "url": "https://packages.drupal.org/8"}],
+            "require": {
+              "composer/installers": "^2",
+              "drupal/core-composer-scaffold": "^$v",
+              "drupal/core-recommended": "^$v",
+              "drush/drush": "$drush"
+            },
+            "minimum-stability": "dev",
+            "prefer-stable": true,
+            "config": {
+              "allow-plugins": {
+                "composer/installers": true,
+                "drupal/core-composer-scaffold": true,
+                "symfony/runtime": true,
+                "php-http/discovery": true
+              }
+            },
+            "extra": {
+              "drupal-scaffold": {"locations": {"web-root": "web/"}},
+              "installer-paths": {
+                "web/core": ["type:drupal-core"],
+                "web/modules/contrib/{\$name}": ["type:drupal-module"],
+                "web/profiles/contrib/{\$name}": ["type:drupal-profile"],
+                "web/themes/contrib/{\$name}": ["type:drupal-theme"]
+              }
+            }
+          }
+          EOF
+            # Second call: composer install with the PHP of the worktree, then make reload.
+            make wt-add V=$v
+          done
+
+      - name: make wt-si
+        run: |
+          make wt-si V=12
+          make wt-si V=11
+          docker compose --env-file .env exec -T --user 0:0 php chmod -R a+rwX wt/d12/.cache wt/d12/web/sites/default/files wt/d11/.cache wt/d11/web/sites/default/files
+
+      - name: Check worktrees by port and host
+        run: |
+          ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_front\").IPAddress}}" ${PROJECT}_web)
+          # /user/login: the Drupal 12 front page is 403 for anonymous users.
+          for v in 12 11; do
+            .github/stack-check.sh "http://$ip:80$v/user/login" "Example d$v<"
+            .github/stack-check.sh "http://$ip/user/login" "Example d$v<" "d$v.$DOMAIN"
+            make wt-drush V=$v ARGS="status --field=drupal-version"
+          done
+          # Main site still answers on the main listener.
+          .github/stack-check.sh "http://$ip/" "Example<"
+
+      - name: make wt-rm
+        run: |
+          make wt-rm V=12 FORCE=1
+          make wt-rm V=11 FORCE=1
+          test ! -e wt/d12 && test ! -e wt/d11
+          docker compose --env-file .env exec -T php curl -sS --unix-socket /run/control.unit.sock http://localhost/config/listeners > listeners.json
+          cat listeners.json
+          if grep -q ':8012\|:8011' listeners.json; then echo 'Ports 8011/8012 are still in the Unit config'; exit 1; fi
+          # The sqlite DB is made by the runner uid; Unit workers run as another user.
+          docker compose --env-file .env exec -T php ps -o user,args | grep -i 'unit\|php' || true
+          docker compose --env-file .env exec -T --user 0:0 php chmod -R a+rwX .cache web/sites/default/files
+          ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_front\").IPAddress}}" ${PROJECT}_web)
+          .github/stack-check.sh "http://$ip/" "Example<"
+
+      - name: Dump logs and Unit config
+        if: failure()
+        run: |
+          docker compose --env-file .env ps -a || true
+          docker compose --env-file .env logs --no-color --tail=500 || true
+          docker compose --env-file .env exec -T php curl -sS --unix-socket /run/control.unit.sock http://localhost/config || true
+          docker compose --env-file .env exec -T php cat /tmp/unit.json 2>/dev/null | head -c 20000 || true
+          git worktree list || true
