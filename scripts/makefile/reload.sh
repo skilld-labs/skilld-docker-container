@@ -16,6 +16,12 @@ if [ $sapi = "unitd" ]; then
 		curl -s -o /dev/null $socket http://localhost/control/applications/drupal/restart
 	else
 		file=${1}/unit.json
+		# Drupal 11/12 worktrees (make wt-add): add them to the config.
+		root=$(dirname "${1}")
+		if [ -d "$root/wt" ]; then
+			php "$root/scripts/multi/unit-config.php" "$file" "$root/wt" > /tmp/unit.json
+			file=/tmp/unit.json
+		fi
 		curl -s -o /dev/null -X PUT --data-binary @$file $socket http://localhost/config
 	fi
 elif [ $sapi = "frankenphp" ]; then

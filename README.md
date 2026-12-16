@@ -11,6 +11,7 @@
       - [Persistent Mysql](#Persistent-Mysql)
       - [Network](#Network)
   - [Usage](#Usage)
+      - [Drupal 11 and 12 worktrees](#drupal-11-and-12-worktrees)
       - [Additional goals](#Additional-goals)
   - [Support](#Support)
   - [Drush commands](#Drush-commands)
@@ -123,6 +124,32 @@ networks:
 * `make blackfire` - Adds and enables blackfire.io php extension, needs [configuration](https://blackfire.io/docs/configuration/php) in docker-compose.override.yml.
 * `make newrelic` - Adds and enables newrelic.com php extension, needs [configuration](https://docs.newrelic.com/docs/agents/php-agent/getting-started/introduction-new-relic-php#configuration) `NEW_RELIC_LICENSE_KEY` environment variable defined with valid license key.
 * `make xdebug (on|off|status)` - Enable, disable or report status of [Xdebug](https://xdebug.org/docs/) PHP extension.
+
+#### Drupal 11 and 12 worktrees
+
+Run Drupal 11 and 12 next to the main site, each in its own git worktree
+(`wt/d11`, `wt/d12`), served by the FreeUnit of the `php` container. Opt-in:
+the main site works as before.
+
+1. Add PHP 8.4 (Drupal 11) and/or 8.5 (Drupal 12) to `ADDITIONAL_PHP_PACKAGES` in `.env`,
+   then run `make provision`. For PHP 8.5:
+   ```
+   ADDITIONAL_PHP_PACKAGES=graphicsmagick freeunit-php85 php85 php85-ctype php85-curl php85-dom php85-fileinfo php85-gd php85-iconv php85-mbstring php85-openssl php85-pdo_sqlite php85-phar php85-session php85-simplexml php85-sqlite3 php85-tokenizer php85-xml php85-xmlreader php85-xmlwriter php85-zip
+   ```
+   For PHP 8.4, use the same list with `84`.
+2. Add the worktree and install Drupal:
+   ```sh
+   make wt-add V=12          # new branch d12: edit wt/d12/composer.json, then run it again
+   make wt-add V=12          # composer install with PHP 8.5, then make reload
+   make wt-si V=12           # standard profile, sqlite DB in wt/d12/.cache
+   ```
+   With an existing branch (`BRANCH=my-d12`), one `make wt-add` does both steps.
+
+* URLs: port 8011 / 8012 of the `web` container, or the host `d12.<any domain>` on port 80.
+* `make wt-drush V=12 ARGS="status"` runs drush with the PHP of the worktree.
+* `make wt-rm V=12` removes the worktree and keeps the branch. `FORCE=1` also removes changes.
+* `make reload` adds the worktrees to the Unit config (`scripts/multi/unit-config.php`).
+  It copies the routes of `docker/unit.json`, so the deny list and static files are the same.
 
 #### Additional goals
 
